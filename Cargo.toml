@@ -82,7 +82,7 @@ tokio = { version = "1.45", features = ["macros", "rt-multi-thread", "signal", "
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-uuid = { version = "1.16", features = ["v4", "serde"] }
+uuid = { version = "=1.26.1", features = ["v4", "serde"] } # latest uuid release compatible with the Rust 1.88 CI toolchain
 
 [profile.release]
 lto = "thin"
