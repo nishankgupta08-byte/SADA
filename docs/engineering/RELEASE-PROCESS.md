@@ -2,7 +2,7 @@
 
 ## Current state
 
-SADA has no software releases, package, binary, container image, deployment target, release signing key, or supported-version window. The current repository state is documentation and CI infrastructure only. Do not tag or publish placeholder artifacts.
+SADA has no published software releases, package registry artifact, container image, deployment target, release signing key, or supported-version window. A Rust binary can be built locally and by the release workflow, but no publish step is enabled. Do not tag or publish placeholder artifacts.
 
 ## Future release gate
 

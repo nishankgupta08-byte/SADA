@@ -1,0 +1,13 @@
+[package]
+name = "sada-risk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+time.workspace = true
+sada-detection = { path = "../detection" }
+sada-domain = { path = "../domain" }

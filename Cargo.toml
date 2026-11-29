@@ -1,0 +1,90 @@
+[package]
+name = "sada"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+repository = "https://github.com/zyrixdevs/SADA"
+authors = ["Zyrix Dev"]
+description = "SADA security intelligence platform for Discord communities"
+publish = false
+default-run = "sada"
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+sada-application = { path = "crates/application" }
+sada-core = { path = "crates/core" }
+sada-database = { path = "crates/database" }
+sada-observability = { path = "crates/observability" }
+
+[[bin]]
+name = "sada"
+path = "src/main.rs"
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/domain",
+    "crates/core",
+    "crates/api",
+    "crates/application",
+    "crates/detection",
+    "crates/intelligence",
+    "crates/incidents",
+    "crates/evidence",
+    "crates/risk",
+    "crates/events",
+    "crates/security",
+    "crates/database",
+    "crates/audit",
+    "crates/integrations",
+    "crates/observability",
+    "crates/policy",
+    "crates/testing",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+repository = "https://github.com/zyrixdevs/SADA"
+authors = ["Zyrix Dev"]
+
+[workspace.dependencies]
+anyhow = "1.0"
+async-trait = "0.1"
+axum = "0.8"
+bytes = "1.10"
+time = { version = "0.3", features = ["serde"] }
+hex = "0.4"
+hmac = "0.12"
+http = "1.3"
+http-body-util = "0.1"
+rand = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio-rustls",
+    "postgres",
+    "uuid",
+    "time",
+    "json",
+    "migrate",
+    "macros",
+] }
+subtle = "2.6"
+thiserror = "2.0"
+tokio = { version = "1.45", features = ["macros", "rt-multi-thread", "signal", "time", "sync", "net", "fs"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1.16", features = ["v4", "serde"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

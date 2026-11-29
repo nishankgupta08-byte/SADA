@@ -4,25 +4,34 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, chore/open-source-foundation-ci]
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Verified ref to check instead of the triggering ref
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   documentation-quality:
     name: Documentation quality
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - name: Lint Markdown and formatting
         uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0; markdownlint-cli2 v0.24.0
@@ -33,12 +42,14 @@ jobs:
   workflow-validation:
     name: Workflow and YAML validation
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - name: Set up Go for pinned workflow validator
         uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
@@ -61,12 +72,134 @@ jobs:
   repository-integrity:
     name: Repository integrity
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - name: Validate catalogue, file hygiene, and local links
         run: python3 scripts/validate_repository.py
+
+  rust:
+    name: Rust checks and startup smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.88.0"
+      RUST_MIN_STACK: "67108864"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+      TEST_DATABASE_URL: ""
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: sada_ci
+          POSTGRES_USER: sada
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sada -d sada_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run clippy with warnings denied
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Run workspace tests without PostgreSQL evidence
+        run: cargo test --workspace
+      - name: Build workspace documentation
+        run: cargo doc --workspace --no-deps
+      - name: Print dependency tree
+        run: cargo tree --workspace
+      - name: Build service binary
+        run: cargo build --locked --bin sada
+      - name: Verify built binary over loopback HTTP
+        env:
+          SADA_DATABASE_URL: postgres://sada@127.0.0.1:5432/sada_ci
+          SADA_BIND_ADDR: 127.0.0.1:18080
+          SADA_LOG_FORMAT: json
+          SADA_LOG_FILTER: info
+        run: |
+          set -euo pipefail
+          ./target/debug/sada > "$RUNNER_TEMP/sada-smoke.log" 2>&1 &
+          pid=$!
+          cleanup() {
+            kill -TERM "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          reachable=0
+          for _ in $(seq 1 60); do
+            if curl --fail --silent --show-error --max-time 2 \
+              "http://${SADA_BIND_ADDR}/health/live" > "$RUNNER_TEMP/live.json"; then
+              reachable=1
+              break
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "ERROR: sada exited during startup"
+              sed -n '1,200p' "$RUNNER_TEMP/sada-smoke.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$reachable" -ne 1 ]; then
+            echo "ERROR: sada did not accept loopback HTTP connections within 60 seconds"
+            sed -n '1,200p' "$RUNNER_TEMP/sada-smoke.log"
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --max-time 5 \
+            "http://${SADA_BIND_ADDR}/health/live" > "$RUNNER_TEMP/live.json"
+          curl --fail --silent --show-error --max-time 5 \
+            "http://${SADA_BIND_ADDR}/health/ready" > "$RUNNER_TEMP/ready.json"
+          python3 - "$RUNNER_TEMP/live.json" "$RUNNER_TEMP/ready.json" <<'PY'
+          import json
+          import sys
+
+          for label, path in (("live", sys.argv[1]), ("ready", sys.argv[2])):
+              with open(path, encoding="utf-8") as handle:
+                  report = json.load(handle)
+              if report.get("status") != "up":
+                  raise SystemExit(f"ERROR: /health/{label} reported status={report.get('status')!r}")
+              components = {
+                  item.get("name"): item.get("status")
+                  for item in report.get("components", [])
+              }
+              required = {"api"} if label == "live" else {"api", "database"}
+              missing = sorted(name for name in required if components.get(name) != "up")
+              if missing:
+                  raise SystemExit(
+                      f"ERROR: /health/{label} missing healthy components: {', '.join(missing)}"
+                  )
+          print("startup smoke passed: /health/live and /health/ready are up")
+          PY
+
+          kill -TERM "$pid"
+          if ! wait "$pid"; then
+            echo "ERROR: sada did not shut down cleanly after SIGTERM"
+            sed -n '1,200p' "$RUNNER_TEMP/sada-smoke.log"
+            exit 1
+          fi
+          trap - EXIT

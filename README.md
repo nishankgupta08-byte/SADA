@@ -4,9 +4,9 @@
 [![Security checks](https://github.com/zyrixdevs/SADA/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/zyrixdevs/SADA/actions/workflows/security.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-**Open-source status:** repository and architecture documentation are public. **Maturity:** documentation/repository foundation only. No SADA application, feature, production schema, or API is implemented. CI badges report repository checks only; they do not indicate application tests or a security audit.
+**Open-source status:** repository, architecture documentation, and foundational Rust Core source are public. **Maturity:** the foundational Rust Core is implemented and tested; the 49 feature modules remain specifications. CI builds and tests the Rust service and runs repository/security checks. No deployment, live collection, or software release is enabled.
 
-SADA is a proposed independent, open-source security intelligence platform for explicitly participating Discord communities, designed to work alongside Zyrix Bot.
+SADA is an independent, open-source security intelligence platform for explicitly participating Discord communities, designed to work alongside Zyrix Bot. The Python Zyrix adapter remains a separate proposed component.
 
 ## Mission and vision
 
@@ -14,16 +14,16 @@ Help communities make explainable security decisions while preserving local auth
 
 ## Architecture overview
 
-Rust is proposed for independent SADA Core; PostgreSQL is proposed as the authoritative structured store with durable inbox/outbox, versioned events, idempotency, and shared audit. A future Python Zyrix adapter would own Discord credentials, event capture, consent controls, local permission checks, and every Discord action. SADA Core must never receive the Discord bot token or execute moderation/configuration actions. SADA outages must not disable ordinary Zyrix moderation or AntiNuke. Start with an independently deployable modular API/worker and PostgreSQL; add brokers or caches only when measured requirements justify them.
+Rust implements independent SADA Core; PostgreSQL is authoritative through the checked-in migration. The Core exposes a versioned API with scoped authentication, idempotent ingest, tenant-scoped repositories, atomic event/assessment/incident/audit/notification commits, deterministic detection and risk scoring, incident transitions, intelligence revocation, evidence metadata, and tamper-evident per-tenant audit chains. A separate Python Zyrix adapter remains proposed; it would own Discord credentials, event capture, consent controls, local permission checks, and every Discord action. SADA Core never receives the Discord bot token or executes moderation/configuration actions. SADA outages must not disable ordinary Zyrix moderation or AntiNuke. Broker-based inbox/outbox, caches, deployment, and live collection remain deferred until measured requirements and explicit operational approval exist.
 
 ## Technology decisions
 
-- **Rust:** proposed language for the independent SADA Core; no Rust workspace exists.
-- **Python:** proposed for the Zyrix adapter; no SADA adapter package exists in this repository.
-- **PostgreSQL:** proposed authoritative structured database; no migrations exist.
-- **Durable inbox/outbox and versioned contracts:** proposed reliability model; no service/API is running.
+- **Rust:** implemented independent Core workspace with a runnable binary, runtime configuration, graceful shutdown, and 18 workspace crates.
+- **Python:** proposed for the separate Zyrix adapter; no SADA adapter package exists in this repository.
+- **PostgreSQL:** authoritative structured store with [migration 0001](migrations/0001_init.sql), constraints, tenant scoping, and disposable integration tests.
+- **Versioned contracts:** implemented HTTP envelopes, event ingestion, idempotency, safe errors, and audit records; durable broker-backed inbox/outbox remains proposed.
 - **NATS/Redis:** deferred until requirements and operating costs justify them.
-- **GitHub Actions:** currently validates repository documentation, integrity, workflow safety, and secrets; it does not build application software.
+- **GitHub Actions:** builds and tests the Rust service, runs PostgreSQL integration tests, audits dependencies and workflows, and validates repository documentation.
 
 - [System architecture](docs/system-architecture/README.md)
 - [Security and governance](docs/security-and-governance/README.md)
@@ -31,12 +31,18 @@ Rust is proposed for independent SADA Core; PostgreSQL is proposed as the author
 - [Implementation roadmap and open decisions](docs/implementation-roadmap/README.md)
 - [Development path](PATH.md) — staged plan and completion gates.
 - [Full documentation index](docs/README.md)
+- [Module status registry](docs/MODULE_STATUS.md)
 - [Engineering standards and CI/CD plan](docs/engineering/README.md)
+- [CI architecture](docs/engineering/CI_ARCHITECTURE.md) and [CI report](docs/engineering/CI_REPORT.md)
 - [AI contributor guide](AGENTS.md) and [implementation handoff](docs/ai/IMPLEMENTATION-HANDOFF.md)
+
+## Implementation status
+
+The foundational Rust SADA Core is implemented and tested in this repository: workspace, API, scoped authentication, tenant-scoped PostgreSQL repositories, migration, detection, deterministic risk scoring, incidents, audit chain, intelligence, evidence, and CI. The 49 feature modules remain specifications; see the [module status registry](docs/MODULE_STATUS.md). There is no Python Zyrix adapter, no Discord bot token in SADA, no Discord moderation action in Core, no deployment, no live collection, and no software release.
 
 ## Feature modules
 
-The catalogue contains 49 proposed feature specifications. None is operational. Browse by category in the [documentation index](docs/README.md).
+The catalogue contains 49 proposed feature specifications. None is marked implemented; shared foundation primitives do not advance module status. Browse by category in the [documentation index](docs/README.md).
 
 ### Existing feature modules (1–19)
 
@@ -127,4 +133,4 @@ SADA is offered under the **Apache License 2.0** (`SPDX-License-Identifier: Apac
 
 ## Current limitations
 
-There is no SADA Rust Core, Python adapter, application code, database schema/migrations, live API, deployment, executable detection engine, or software release. The 49 feature modules are design specifications; their algorithms and data models are proposals, not validated behavior. CI status badges cover repository checks only. GitHub security settings described in the repository setup guide require manual owner action.
+There is no Python Zyrix adapter, deployment, live collection, executable Discord action, or software release. The 49 feature modules are design specifications; shared Core primitives are implemented and tested, but module-specific algorithms and data models remain proposals, not validated behavior. CI badges cover the workflows in this repository; see the [CI report](docs/engineering/CI_REPORT.md) for actual run status. GitHub security settings described in the repository setup guide require manual owner action.

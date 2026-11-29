@@ -1,6 +1,6 @@
 # 01 — Platform overview
 
-**Existing:** documentation only. **Proposed:** independent security-intelligence platform for opted-in guilds. Bounded contexts: identity/consent, ingestion, incidents/evidence, analysis, cases/review/appeals, distribution, operations, and Discord execution in Zyrix only.
+**Existing:** foundational Rust Core source, PostgreSQL migration, API, and tests. **Proposed:** feature modules for an independent security-intelligence platform for opted-in guilds. Bounded contexts: identity/consent, ingestion, incidents/evidence, analysis, cases/review/appeals, distribution, operations, and Discord execution in Zyrix only.
 
 ```mermaid
 sequenceDiagram

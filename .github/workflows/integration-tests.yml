@@ -1,0 +1,128 @@
+name: Integration tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Verified ref to test instead of the triggering ref
+        required: false
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgresql:
+    name: PostgreSQL integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.88.0"
+      RUST_MIN_STACK: "67108864"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+      TEST_DATABASE_URL: postgres://sada@127.0.0.1:5432/sada_test
+      SADA_DATABASE_URL: postgres://sada@127.0.0.1:5432/sada_test
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: sada_test
+          POSTGRES_USER: sada
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sada -d sada_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Refuse non-disposable database URLs
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from urllib.parse import urlparse
+
+          url = os.environ.get("TEST_DATABASE_URL", "")
+          parsed = urlparse(url)
+          if (
+              parsed.scheme not in {"postgres", "postgresql"}
+              or parsed.hostname not in {"127.0.0.1", "localhost"}
+              or parsed.path != "/sada_test"
+          ):
+              print(
+                  "ERROR: TEST_DATABASE_URL must target the disposable local sada_test service",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          print("database target confirmed: disposable local sada_test service")
+          PY
+      - name: Wait for disposable PostgreSQL
+        run: |
+          python3 - <<'PY'
+          import os
+          import socket
+          import sys
+          import time
+          from urllib.parse import urlparse
+
+          parsed = urlparse(os.environ["TEST_DATABASE_URL"])
+          host = parsed.hostname or "127.0.0.1"
+          port = parsed.port or 5432
+          for _ in range(60):
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(f"PostgreSQL accepted a TCP connection on {host}:{port}")
+                      raise SystemExit(0)
+              except OSError:
+                  time.sleep(1)
+          print(
+              f"ERROR: PostgreSQL did not accept connections on {host}:{port}; integration tests were not run",
+              file=sys.stderr,
+          )
+          raise SystemExit(1)
+          PY
+      - name: Install pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
+      - name: Run PostgreSQL suite; tests apply migrations
+        run: |
+          set -euo pipefail
+          cargo test -p sada-database --test postgres -- --nocapture 2>&1 | tee "$RUNNER_TEMP/postgres-tests.log"
+          if grep -q 'SKIP: TEST_DATABASE_URL' "$RUNNER_TEMP/postgres-tests.log"; then
+            echo "ERROR: PostgreSQL suite skipped instead of using the disposable database"
+            exit 1
+          fi
+          if ! grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/postgres-tests.log"; then
+            echo "ERROR: PostgreSQL suite did not report passing real tests"
+            exit 1
+          fi
+      - name: Run full workspace tests with database enabled
+        run: |
+          set -euo pipefail
+          cargo test --workspace 2>&1 | tee "$RUNNER_TEMP/workspace-tests.log"
+          if grep -q 'SKIP: TEST_DATABASE_URL' "$RUNNER_TEMP/workspace-tests.log"; then
+            echo "ERROR: workspace tests skipped PostgreSQL evidence despite TEST_DATABASE_URL"
+            exit 1
+          fi

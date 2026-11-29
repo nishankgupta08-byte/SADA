@@ -4,42 +4,54 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, chore/open-source-foundation-ci]
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Verified ref to scan instead of the triggering ref
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   workflow-security:
     name: GitHub Actions security analysis
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
       - name: Analyze workflow security
         uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b # v0.8.0
         with:
           version: v1.31.1
+          min-severity: low
           advanced-security: false
           annotations: true
 
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - name: Check out complete history
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Go for pinned scanner
@@ -55,3 +67,101 @@ jobs:
         run: gitleaks dir . --redact --no-banner --exit-code 1
       - name: Scan Git history
         run: gitleaks git . --redact --no-banner --exit-code 1
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.88.0"
+      RUST_MIN_STACK: "67108864"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
+      - name: Install pinned cargo-audit
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cargo-audit"
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/cargo-audit.tgz" \
+            'https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz'
+          echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  '"$RUNNER_TEMP/cargo-audit.tgz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP/cargo-audit"
+          install -m 0755 \
+            "$RUNNER_TEMP/cargo-audit/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit" \
+            "$RUNNER_TEMP/cargo-audit/cargo-audit"
+          echo "$RUNNER_TEMP/cargo-audit" >> "$GITHUB_PATH"
+      # RUSTSEC-2026-0459 and RUSTSEC-2023-0071 are lockfile-only entries from
+      # optional SQLx sqlite/postgres drivers. `cargo tree --workspace --target
+      # all -i <crate>` reports no reverse dependencies for either crate.
+      # Revisit these exceptions whenever sqlx features or versions change.
+      - name: Audit resolved dependencies
+        run: cargo audit --deny warnings --file Cargo.lock --ignore RUSTSEC-2026-0459 --ignore RUSTSEC-2023-0071
+
+  secret-patterns:
+    name: Secret-pattern check (values never printed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Report only paths and pattern names for secret-shaped strings
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          patterns = {
+              "discord_bot_token": re.compile(
+                  r"\b[MN][A-Za-z0-9_-]{23}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27}\b"
+              ),
+              "github_token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
+              "aws_access_key_id": re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+              "private_key_block": re.compile(
+                  r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
+              ),
+              "slack_token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+              "generic_secret_assignment": re.compile(
+                  r"(?i)\b(api[_-]?key|token|secret|password)\b\s*[:=]\s*['\"][A-Za-z0-9_-]{32,}['\"]"
+              ),
+          }
+          entries = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+          hits = []
+          for raw_path in entries:
+              if not raw_path:
+                  continue
+              path = raw_path.decode("utf-8", errors="surrogateescape")
+              try:
+                  with open(path, "rb") as handle:
+                      text = handle.read().decode("utf-8", errors="ignore")
+              except OSError:
+                  continue
+              for name, pattern in patterns.items():
+                  if pattern.search(text):
+                      hits.append((path, name))
+          if hits:
+              for path, name in hits:
+                  print(f"ERROR: secret-shaped string ({name}) in {path}", file=sys.stderr)
+              print("ERROR: matched values were not printed", file=sys.stderr)
+              raise SystemExit(1)
+          print("no tracked secret-shaped strings detected; matched values were not printed")
+          PY

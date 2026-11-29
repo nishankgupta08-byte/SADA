@@ -1,0 +1,29 @@
+name: Scheduled audit
+
+on:
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  security-audit:
+    name: Scheduled security audit
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository] actionlint v1.7.12 requires workspace-relative syntax
+    with:
+      ref: ${{ github.ref }}
+    permissions:
+      contents: read
+
+  repository-validation:
+    name: Scheduled repository validation
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint v1.7.12 requires workspace-relative syntax
+    with:
+      ref: ${{ github.ref }}
+    permissions:
+      contents: read

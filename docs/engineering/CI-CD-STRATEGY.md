@@ -1,33 +1,32 @@
 # CI/CD strategy
 
-## Implemented repository checks
+## Implemented application and repository checks
 
-The active repository workflows are:
+The active workflows are:
 
-- `.github/workflows/ci.yml`: Markdown lint, documentation/index/link integrity, actionlint, YAML parsing, and pre-commit configuration validation.
-- `.github/workflows/security.yml`: Gitleaks scans checked-out files and Git history; zizmor checks GitHub Actions workflows.
-- `.github/workflows/scorecard.yml`: OpenSSF Scorecard runs for pushes to `main` and weekly on the default branch. It publishes an analysis using the job-scoped GitHub OIDC token.
+- `.github/workflows/ci.yml`: Markdown lint, documentation/index/status/link integrity, actionlint, YAML parsing, pre-commit configuration validation, Rust formatting, Clippy, workspace tests, documentation build, dependency tree review, and binary startup/health smoke checks.
+- `.github/workflows/integration-tests.yml`: disposable PostgreSQL service, checked-in migrations, the real `crates/database/tests/postgres.rs` suite, and workspace tests with `TEST_DATABASE_URL` set.
+- `.github/workflows/security.yml`: Gitleaks over files and history, zizmor workflow analysis, and a real `cargo audit` dependency check.
+- `.github/workflows/scheduled-audit.yml`: scheduled dependency/security and repository validation.
+- `.github/workflows/release.yml`: trusted `v*` tag or manual dispatch, full verification, release binary, checksums, and SBOM artifacts. Publishing is disabled by default and requires explicit owner approval and configuration.
+- `.github/workflows/scorecard.yml`: OpenSSF Scorecard on pushes to `main` and weekly on the default branch, using job-scoped GitHub OIDC.
 
-All GitHub Actions are pinned to full commit SHAs and commented with verified release names. CI and security checks use read-only permissions. Scorecard gets only the OIDC permission it requires and runs only on trusted default-branch pushes or schedule, never on pull requests. There is no external-link availability gate because remote sites can rate-limit or fail temporarily; the local validator checks repository-relative links only.
-
-## Prepared but not currently executable application checks
-
-No application source or manifests exist. Do not claim the following checks have run until the respective workspace/package/migrations are added.
+Rust jobs set `RUST_MIN_STACK=67108864`, `CARGO_INCREMENTAL=0`, and `CARGO_BUILD_JOBS=1`. `Cargo.lock` is committed and reviewed. Runtime `sqlx` queries keep builds independent of a live `DATABASE_URL`; only integration jobs provide PostgreSQL. All GitHub Actions are pinned to full commit SHAs and commented with verified release names. CI and security checks use read-only permissions. Scorecard gets only the OIDC permission it requires and never runs on pull requests. There is no external-link availability gate because remote sites can rate-limit or fail temporarily; the local validator checks repository-relative links only.
 
 ### Rust SADA Core
 
-When a Rust workspace is introduced, require `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`, `cargo audit`, `cargo deny check`, supported-platform compilation, build verification, and integration tests against disposable PostgreSQL. Commit and review `Cargo.lock` for binary/workspace builds. Test deterministic domain behavior, idempotent inbox/outbox processing, tenant isolation, migration compatibility, and failure recovery.
+Implemented checks cover deterministic domain behavior, HTTP auth/scope/signature/idempotency/error behavior, ingest-to-incident-to-audit effects, tenant isolation, auditable transition/revocation paths, and buildability. Dependency audit is real, not a placeholder. Platform-specific release builds remain limited to the configured release workflow targets.
 
 ### Python Zyrix adapter
 
-When the actual adapter/package and supported interpreter policy exist, configure a Python-version matrix from that policy, Ruff format/lint, type checking, unit/integration tests, dependency auditing, and packaging verification. The adapter alone receives Discord credentials; do not put credentials in build jobs or SADA Core.
+No SADA adapter package exists in this repository. When it is introduced, configure a Python-version matrix from the supported interpreter policy, Ruff format/lint, type checking, unit/integration tests, dependency auditing, and packaging verification. The adapter alone receives Discord credentials; do not put credentials in build jobs or SADA Core.
 
 ### Database
 
-Once migration files exist, run PostgreSQL integration tests from empty and prior supported schemas; migration-up and recovery/rollback exercises; schema compatibility checks; tenant-isolation tests; and backup/restore verification including evidence metadata and outbox consistency. Do not run destructive migration tests against production data.
+Implemented checks use a disposable PostgreSQL service and the checked-in migration. They prove schema creation, constraints, append-only audit enforcement, atomic commit rollback, idempotency conflict handling, tenant isolation, and repository persistence. Backup/restore, prior-schema upgrade, and production migration exercises remain operational gates, not CI claims.
 
-## Future release and publishing pipeline
+## Gated release pipeline
 
-A future protected release workflow may run only from an approved `v*` tag after trusted-branch review. It should verify the source revision and migrations, build supported targets, generate release notes, checksums, SBOM, provenance/attestations, sign artifacts, scan container images only if containers are introduced, and publish through a restricted GitHub Environment with required approvers. Publishing keys must be unavailable to pull-request workflows. Pin release tooling and actions; record artifact digests and rollback steps. If a signing or publishing secret is compromised, disable the environment, revoke/rotate credentials, and publish corrected artifacts with a new version.
+The release workflow may run only from an approved `v*` tag or explicit workflow dispatch. It verifies the exact source revision, runs the full test/database/security checks, builds the binary, generates checksums and an SBOM from `cargo metadata`, and uploads artifacts. Publishing is disabled by default; enabling it requires owner configuration, a protected environment, and a separate explicit decision. Publishing keys must never be available to pull-request workflows. If a signing or publishing credential is compromised, disable the environment, revoke/rotate credentials, and publish corrected artifacts with a new version.
 
-No deployment workflow, container image, package, executable, or release credential is configured in this repository. CD is intentionally deferred until an application and operator ownership exist.
+No deployment workflow, container image, package publication, live collection, or release credential is configured in this repository. CD remains intentionally deferred until operator ownership and authorization exist.

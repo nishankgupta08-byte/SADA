@@ -1,12 +1,13 @@
 # SADA Documentation Index
 
-**Status: architecture blueprint only. No SADA feature is implemented or deployed.**
+**Status: foundational Rust Core implemented and tested; all 49 feature modules remain specifications.**
 
-SADA is a proposed independent security intelligence platform for explicitly opted-in Discord communities. The catalogue contains 49 feature specifications plus shared architecture, governance, standards and implementation planning.
+SADA is an independent security intelligence platform for explicitly opted-in Discord communities. The catalogue contains 49 feature specifications plus shared architecture, governance, standards and implementation planning. Feature-specific status is tracked in the [module status registry](MODULE_STATUS.md); shared Core primitives do not advance a module.
 
 ## Start here
 
 - [Project development path](../PATH.md) — current status, delivery stages, and gates.
+- [Module status registry](MODULE_STATUS.md) — authoritative delivery status for all 49 modules.
 - [AI implementation handoff](ai/IMPLEMENTATION-HANDOFF.md) and [AI contributor references](ai/README.md).
 - [System architecture](system-architecture/README.md)
 - [Security and governance](security-and-governance/README.md)
@@ -95,13 +96,14 @@ SADA is a proposed independent security intelligence platform for explicitly opt
 
 ## Architecture and governance
 
-The shared contracts are authoritative for event schemas, evidence, severity, confidence, cases, API errors, idempotency and audit. Feature modules own only domain projections and reference canonical records. Rust is proposed for SADA Core; PostgreSQL is authoritative; Python Zyrix adapter owns Discord credentials and actions.
+The shared contracts are authoritative for event schemas, evidence, severity, confidence, cases, API errors, idempotency and audit. Feature modules own only domain projections and reference canonical records. Rust implements SADA Core; PostgreSQL is authoritative through the checked-in migration; a separate Python Zyrix adapter remains proposed and would own Discord credentials and actions.
 
-Every module is proposed. Scores and anomaly findings are review leads, never punishment authority. Guild opt-ins are separate and disabled by default; SADA Core has no Discord token or moderation capability. See the [project roadmap](implementation-roadmap/README.md) and [open decisions](implementation-roadmap/06-open-questions-and-decisions.md).
+Every module is proposed. Scores and anomaly findings are review leads, never punishment authority. Guild opt-ins are separate and disabled by default; SADA Core has no Discord token or moderation capability. See the [project roadmap](implementation-roadmap/README.md), [open decisions](implementation-roadmap/06-open-questions-and-decisions.md), and [CI report](engineering/CI_REPORT.md).
 
 ## Engineering and repository operations
 
 - [Engineering documentation](engineering/README.md)
+- [CI report](engineering/CI_REPORT.md) and [CI setup](engineering/CI_SETUP.md)
 - [Development standards](engineering/DEVELOPMENT-STANDARDS.md)
 - [CI/CD strategy](engineering/CI-CD-STRATEGY.md)
 - [GitHub repository setup](engineering/GITHUB-REPOSITORY-SETUP.md)

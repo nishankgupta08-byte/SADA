@@ -4,7 +4,7 @@
 
 SADA is planned as an independent security-intelligence platform for Discord communities that explicitly opt in. It should support explainable investigation and coordinated defense while leaving Discord credentials and local enforcement with the connected bot.
 
-This repository currently contains architecture and repository-governance documentation for 49 proposed feature modules. It does **not** contain the SADA Rust Core, Python adapter, production database migrations, APIs, detection engines, or deployed functionality. CI currently validates repository content; it is not application test evidence. This path is a staged proposal, not a claim that planned work exists.
+This repository now contains a foundational, tested Rust SADA Core plus the architecture and repository-governance documentation for 49 proposed feature modules. The Python Zyrix adapter, deployment, live collection, and feature-module implementations do **not** exist. CI builds and tests the Rust service and PostgreSQL integration behavior; it is not evidence that feature modules, adapter workflows, or production readiness exist. This path remains a staged delivery plan.
 
 ## Security boundaries
 
@@ -69,13 +69,13 @@ Implement global review/quorum and any local enforcement signal only after gover
 
 ## Feature tracking
 
-The canonical catalogue is the [49-module documentation index](docs/README.md), with implementation dependencies in [the roadmap](docs/implementation-roadmap/README.md). Track each module as **Planned**, **Designed**, **In development**, **Implemented**, **Tested**, and **Integrated**. A status advances only when matching code, review, and test evidence exists. At the current repository state, all feature modules are documented proposals; none is operational.
+The canonical catalogue is the [49-module documentation index](docs/README.md), the authoritative [module status registry](docs/MODULE_STATUS.md), and implementation dependencies in [the roadmap](docs/implementation-roadmap/README.md). Track each module as **Planned**, **Designed**, **In development**, **Implemented**, **Tested**, and **Integrated**. A status advances only when feature-specific code, review, and test evidence exists. All 49 feature modules remain **Planned**; implemented foundation primitives are recorded separately in the registry and do not advance a module.
 
 ## Engineering and release gates
 
 - Keep Rust Core tests independent of Discord and the Python bot. Adapter contract tests use synthetic data and mocks.
 - Database tests use disposable PostgreSQL and cover migrations, transactions, tenant isolation, and recovery.
-- CI should enforce formatting, lint, workspace tests/build, dependency security checks when source dependencies exist, documentation/link validation, and workflow security.
+- CI enforces formatting, lint, workspace tests/build, dependency security checks, documentation/link validation, workflow security, and disposable PostgreSQL integration tests.
 - Approved releases should use trusted tags, release notes, artifact checksums, SBOM, provenance/attestation, signing, and rollback guidance. Never expose signing or publishing credentials to pull-request workflows.
 - Roll out through local development, isolated testing, and staging with synthetic identities. Passing CI does not imply production readiness.
 

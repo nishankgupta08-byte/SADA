@@ -1,0 +1,29 @@
+[package]
+name = "sada-database"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+time.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+sada-application = { path = "../application" }
+sada-audit = { path = "../audit" }
+sada-domain = { path = "../domain" }
+sada-evidence = { path = "../evidence" }
+sada-events = { path = "../events" }
+sada-incidents = { path = "../incidents" }
+sada-intelligence = { path = "../intelligence" }
+sada-policy = { path = "../policy" }
+sada-risk = { path = "../risk" }
+
+[dev-dependencies]
+tokio.workspace = true
+sada-security = { path = "../security" }
+sada-testing = { path = "../testing" }

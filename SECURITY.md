@@ -1,6 +1,6 @@
 # Security policy
 
-SADA is currently a documentation-only repository. No SADA service, API, database, adapter, detection algorithm, or release artifact is available to attack or audit. The architecture describes future proposals, not operational security controls.
+SADA has a foundational Rust Core with source, tests, an API, and a PostgreSQL migration that can be reviewed and attacked in isolated development. There is no deployed service, Python Zyrix adapter, published release artifact, or live collection. The 49 feature modules remain proposals, not operational security controls.
 
 ## Report a vulnerability privately
 

@@ -1,0 +1,283 @@
+name: Release artifacts
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Approved v* tag to validate; publishing remains disabled by default
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-ref:
+    name: Validate approved release ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: release-approval
+    permissions:
+      contents: read
+    outputs:
+      ref: ${{ steps.validate.outputs.ref }}
+      sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - name: Resolve and validate ref name
+        id: validate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_VALUE: ${{ github.ref }}
+          DISPATCH_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ "$GITHUB_REF_VALUE" != refs/tags/v* ]]; then
+              echo "ERROR: release workflow accepts only v* tag pushes"
+              exit 1
+            fi
+            ref="${GITHUB_REF_VALUE#refs/tags/}"
+          else
+            ref="$DISPATCH_TAG"
+          fi
+          if [[ ! "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "ERROR: invalid release ref; expected a vX.Y.Z tag"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Check out validated tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ steps.validate.outputs.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Verify tag commit and version
+        id: verify
+        env:
+          TAG: ${{ steps.validate.outputs.ref }}
+        run: |
+          set -euo pipefail
+          git fetch origin main --no-tags
+          sha="$(git rev-parse --verify "${TAG}^{commit}")"
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "ERROR: release tag does not point to a commit on main"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          metadata = json.loads(
+              subprocess.check_output(
+                  ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+                  text=True,
+              )
+          )
+          root = next(package for package in metadata["packages"] if package["name"] == "sada")
+          tag = os.environ["TAG"]
+          if root["version"] != tag.lstrip("v"):
+              print(
+                  f"ERROR: tag {tag} does not match Cargo package version {root['version']}",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          PY
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "validated $TAG at $sha"
+
+  ci:
+    name: CI checks on release ref
+    needs: validate-ref
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint v1.7.12 requires workspace-relative syntax
+    with:
+      ref: ${{ needs.validate-ref.outputs.ref }}
+    permissions:
+      contents: read
+
+  integration:
+    name: PostgreSQL tests on release ref
+    needs: validate-ref
+    uses: ./.github/workflows/integration-tests.yml # zizmor: ignore[self-repository] actionlint v1.7.12 requires workspace-relative syntax
+    with:
+      ref: ${{ needs.validate-ref.outputs.ref }}
+    permissions:
+      contents: read
+
+  security:
+    name: Security checks on release ref
+    needs: validate-ref
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository] actionlint v1.7.12 requires workspace-relative syntax
+    with:
+      ref: ${{ needs.validate-ref.outputs.ref }}
+    permissions:
+      contents: read
+
+  build-artifacts:
+    name: Build release artifacts
+    needs: [validate-ref, ci, integration, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: release-approval
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.88.0"
+      RUST_MIN_STACK: "67108864"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+    steps:
+      - name: Check out validated tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.validate-ref.outputs.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
+      - name: Build release binary
+        run: cargo build --release --locked --bin sada
+      - name: Generate CycloneDX SBOM from cargo metadata
+        env:
+          TAG: ${{ needs.validate-ref.outputs.ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 - "$TAG" > dist/sbom.cdx.json <<'PY'
+          import json
+          import subprocess
+          import sys
+          import uuid
+          from datetime import datetime, timezone
+
+          tag = sys.argv[1]
+          metadata = json.loads(
+              subprocess.check_output(
+                  ["cargo", "metadata", "--format-version", "1", "--locked"],
+                  text=True,
+              )
+          )
+          packages = {package["id"]: package for package in metadata["packages"]}
+          root_id = metadata.get("resolve", {}).get("root")
+
+          def purl(package):
+              return f"pkg:cargo/{package['name']}@{package['version']}"
+
+          def licenses(package):
+              value = package.get("license")
+              if not value:
+                  return []
+              if any(token in value for token in (" OR ", " AND ", " WITH ")):
+                  return [{"license": {"name": value}}]
+              return [{"license": {"id": value}}]
+
+          components = []
+          for package in metadata["packages"]:
+              component = {
+                  "type": "application" if package["id"] == root_id else "library",
+                  "bom-ref": purl(package),
+                  "name": package["name"],
+                  "version": package["version"],
+                  "purl": purl(package),
+              }
+              component_licenses = licenses(package)
+              if component_licenses:
+                  component["licenses"] = component_licenses
+              if package.get("repository"):
+                  component["externalReferences"] = [
+                      {"type": "vcs", "url": package["repository"]}
+                  ]
+              components.append(component)
+
+          dependencies = []
+          for node in metadata.get("resolve", {}).get("nodes", []):
+              if node["id"] not in packages:
+                  continue
+              dependencies.append(
+                  {
+                      "ref": purl(packages[node["id"]]),
+                      "dependsOn": [
+                          purl(packages[dependency])
+                          for dependency in node.get("deps", [])
+                          if dependency in packages
+                      ],
+                  }
+              )
+
+          sbom = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.6",
+              "serialNumber": f"urn:uuid:{uuid.uuid4()}",
+              "version": 1,
+              "metadata": {
+                  "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                  "tools": [
+                      {
+                          "vendor": "Zyrix Dev",
+                          "name": "sada-cargo-metadata-sbom",
+                          "version": "1.0",
+                      }
+                  ],
+                  "component": purl(packages[root_id]) if root_id in packages else None,
+                  "properties": [{"name": "sada:release-tag", "value": tag}],
+              },
+              "components": components,
+              "dependencies": dependencies,
+          }
+          json.dump(sbom, sys.stdout, indent=2, sort_keys=True)
+          sys.stdout.write("\n")
+          PY
+          cp target/release/sada "dist/sada-${TAG}-x86_64-unknown-linux-gnu"
+          sha256sum "dist/sada-${TAG}-x86_64-unknown-linux-gnu" dist/sbom.cdx.json > dist/SHA256SUMS
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-artifacts-${{ needs.validate-ref.outputs.ref }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    # Disabled unless SADA_RELEASE_PUBLISH_ENABLED == 'true' and release-publish approves.
+    # Even when enabled, this only creates/updates a DRAFT release; it never publishes.
+    name: Optional draft artifact attachment (disabled by default)
+    if: ${{ vars.SADA_RELEASE_PUBLISH_ENABLED == 'true' }}
+    needs: [validate-ref, build-artifacts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release-publish
+    permissions:
+      contents: write
+    steps:
+      - name: Download workflow artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-artifacts-${{ needs.validate-ref.outputs.ref }}
+          path: release-artifacts
+      - name: Attach artifacts to an unpublished draft release
+        # zizmor: ignore[superfluous-actions] release policy requires a pinned third-party draft-only uploader
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ needs.validate-ref.outputs.ref }}
+          name: ${{ needs.validate-ref.outputs.ref }} draft artifacts
+          draft: true
+          prerelease: false
+          generate_release_notes: false
+          files: release-artifacts/*
+          fail_on_unmatched_files: true

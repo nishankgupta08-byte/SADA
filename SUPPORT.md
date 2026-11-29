@@ -1,6 +1,6 @@
 # Support
 
-SADA is an early, documentation-only open-source project. There are no released binaries, hosted services, or implemented feature modules to support.
+SADA is an early open-source project with a tested foundational Rust Core and 49 proposed feature modules. There are no published binaries, hosted services, deployed environments, or implemented feature modules to support.
 
 - **Documentation correction or question:** open a [documentation issue](https://github.com/zyrixdevs/SADA/issues/new?template=documentation.yml).
 - **Future feature proposal:** use the [feature proposal form](https://github.com/zyrixdevs/SADA/issues/new?template=feature_request.yml) and distinguish a design proposal from a bug in existing documentation/tooling.

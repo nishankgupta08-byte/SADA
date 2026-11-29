@@ -2,15 +2,19 @@
 
 ## Current maturity
 
-The repository has 49 proposed feature specifications and repository tooling. It has no Rust workspace, Python adapter package, production APIs, database migrations, detection algorithms, application tests, binaries, or deployment artifacts. Do not create fake source files or claim a software build/test passed.
+The repository has a foundational Rust workspace, production-shaped APIs, a PostgreSQL migration, application tests, and repository tooling. It also has 49 proposed feature specifications. There is no Python adapter package, deployed service, feature-module implementation, or deployment artifact. Do not create fake source files or claim an unrun build/test passed.
 
 ## Local setup and checks
 
-Requirements for documentation work: Git, Python 3.10+, Node.js/npm, and optionally pre-commit.
+Requirements: Git, Python 3.10+, Node.js/npm, Rust 1.88 through `rust-toolchain.toml`, and optionally pre-commit and PostgreSQL for integration tests.
 
 ```sh
 python3 scripts/validate_repository.py
 npx --yes markdownlint-cli2@0.24.0 '**/*.md'
+RUST_MIN_STACK=67108864 cargo fmt --all -- --check
+RUST_MIN_STACK=67108864 cargo clippy --workspace --all-targets --all-features -- -D warnings
+RUST_MIN_STACK=67108864 cargo test --workspace
+RUST_MIN_STACK=67108864 cargo doc --workspace --no-deps
 python3 -m venv .venv-dev
 . .venv-dev/bin/activate
 python -m pip install pre-commit==4.3.0
@@ -18,7 +22,7 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-For changes under `.github/workflows/`, install the pinned versions described in [CI/CD strategy](CI-CD-STRATEGY.md) and run `actionlint` and `zizmor`. Pre-commit hooks are convenience checks; CI is the independent gate.
+For PostgreSQL integration, set `TEST_DATABASE_URL` to a disposable database and run `cargo test -p sada-database --test postgres`. Never point it at production. For changes under `.github/workflows/`, install the pinned versions described in [CI/CD strategy](CI-CD-STRATEGY.md) and run `actionlint` and `zizmor`. Pre-commit hooks are convenience checks; CI is the independent gate.
 
 ## Style and review
 
@@ -32,4 +36,4 @@ SADA Core never receives a Discord bot token and never executes Discord moderati
 
 ## Future implementation conventions
 
-When software is approved, first establish actual workspace/package structure, supported toolchains, test fixtures, dependency lockfiles, and operations ownership. Then update contribution instructions and CI to match real project configuration. Proposed Rust and Python checks are in [CI/CD strategy](CI-CD-STRATEGY.md); they are not current checks.
+Rust workspace/package structure, supported toolchain, test fixtures, and the committed dependency lockfile are established. Feature work must follow the shared contracts and add feature-specific evidence. The Python adapter still requires approved package structure, supported interpreter policy, and operations ownership before its checks become active. Current checks are listed in [CI/CD strategy](CI-CD-STRATEGY.md).

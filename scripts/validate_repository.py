@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate SADA's documentation-only repository catalogue and local links.
+"""Validate SADA's module catalogue, status registry, and local links.
 
 Run from any directory with: python3 scripts/validate_repository.py
 The module catalogue in docs/README.md is authoritative; update it deliberately
@@ -38,9 +38,10 @@ def fail(message: str) -> None:
 def main() -> int:
     errors: list[str] = []
     docs_index_path = DOCS / "README.md"
+    status_path = DOCS / "MODULE_STATUS.md"
     root_readme_path = ROOT / "README.md"
 
-    for required in (docs_index_path, root_readme_path):
+    for required in (docs_index_path, status_path, root_readme_path):
         if not required.is_file():
             errors.append(f"missing required file: {required.relative_to(ROOT)}")
 
@@ -50,6 +51,7 @@ def main() -> int:
         return 1
 
     index_text = docs_index_path.read_text(encoding="utf-8")
+    status_text = status_path.read_text(encoding="utf-8")
     root_text = root_readme_path.read_text(encoding="utf-8")
     rows = INDEX_ROW.findall(index_text)
     ids = [int(row[0]) for row in rows]
@@ -89,24 +91,44 @@ def main() -> int:
     ):
         errors.append("module identifiers must form the unique catalogue sequence 1..49")
 
+    status_rows = INDEX_ROW.findall(status_text)
+    status_ids = [int(row[0]) for row in status_rows]
+    status_slugs = [row[2] for row in status_rows]
+    if len(status_rows) != EXPECTED_MODULE_COUNT:
+        errors.append(
+            f"docs/MODULE_STATUS.md contains {len(status_rows)} indexed modules; "
+            f"expected {EXPECTED_MODULE_COUNT}"
+        )
+    elif status_ids != ids or status_slugs != slugs:
+        errors.append("docs/MODULE_STATUS.md catalogue does not match docs/README.md")
+
     feature_section = root_text.split("## Feature modules", 1)[-1].split("\n## ", 1)[0]
     root_modules = set(ROOT_LINK.findall(feature_section))
     if root_modules != indexed:
         errors.append("root README feature catalogue does not match docs/README.md")
 
-    implementation_statement = re.search(
-        r"(?:documentation[- ]only.{0,160}(?:not implemented|has not been implemented)|"
-        r"no sada application.{0,180}\bis implemented\b)",
-        root_text,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
-    if implementation_statement is None:
-        errors.append("root README must clearly state the application is documentation-only")
+    implementation_section = root_text.split("## Implementation status", 1)
+    if len(implementation_section) != 2:
+        errors.append("root README must contain an '## Implementation status' section")
+    else:
+        implementation_text = implementation_section[1].split("\n## ", 1)[0].lower()
+        required_statements = (
+            "foundational rust sada core is implemented",
+            "49 feature modules remain specifications",
+            "no python zyrix adapter",
+            "no discord bot token",
+        )
+        for statement in required_statements:
+            if statement not in implementation_text:
+                errors.append(f"root README implementation status must state: {statement}")
 
-    markdown_files = sorted(ROOT.rglob("*.md"))
+    excluded_dirs = {".git", "node_modules", "target", "graphify-out"}
+    markdown_files = sorted(
+        path
+        for path in ROOT.rglob("*.md")
+        if not excluded_dirs.intersection(path.parts)
+    )
     for path in markdown_files:
-        if ".git" in path.parts:
-            continue
         text = path.read_text(encoding="utf-8")
         relative = path.relative_to(ROOT)
         if not text.strip():
@@ -131,7 +153,7 @@ def main() -> int:
         return 1
 
     print(
-        f"Repository validation passed: {len(indexed)} indexed feature modules; "
+        f"Repository validation passed: {len(indexed)} indexed and status-tracked feature modules; "
         f"{len(markdown_files)} non-empty Markdown files; local links resolve."
     )
     print("External URL availability is not checked by this script.")

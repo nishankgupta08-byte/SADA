@@ -1,6 +1,6 @@
 # Contributing to SADA
 
-Thank you for helping improve SADA. **This repository currently contains architecture and engineering documentation only.** There is no Rust core, Python adapter, database migration set, production API, detection engine, or application test suite to build. Do not infer that proposed designs are implemented.
+Thank you for helping improve SADA. **This repository contains a foundational, tested Rust Core plus architecture and engineering documentation.** The Python adapter, feature-module implementations, deployment, and live collection do not exist. Do not infer that proposed feature designs are implemented; check the [module status registry](docs/MODULE_STATUS.md).
 
 ## Before opening a pull request
 
@@ -11,13 +11,14 @@ Thank you for helping improve SADA. **This repository currently contains archite
 
 ## Repository setup
 
-The current repository needs Git, Python 3.10 or newer, and Node.js/npm to run all local documentation checks. No SADA package installation or service startup is available.
+The repository needs Git, Python 3.10 or newer, Node.js/npm, and the Rust toolchain declared in `rust-toolchain.toml`. A disposable PostgreSQL database is needed only for integration tests.
 
 ```sh
 git clone https://github.com/zyrixdevs/SADA.git
 cd SADA
 python3 scripts/validate_repository.py
 npx --yes markdownlint-cli2@0.24.0 '**/*.md'
+RUST_MIN_STACK=67108864 cargo test --workspace
 ```
 
 Optional local hooks:
@@ -52,9 +53,9 @@ Keep each pull request focused. Do not force-push a shared branch without coordi
 - Preserve all 49 current feature modules and update both documentation indexes when a module is intentionally added or retired.
 - Keep examples synthetic and secrets non-sensitive.
 
-## Future Rust SADA Core contributions
+## Rust SADA Core contributions
 
-No Rust workspace exists yet. When approved implementation begins, use the workspace's declared supported toolchain and crate layout. Expected checks are formatting, Clippy with warnings denied, unit/integration/security tests, dependency review (`cargo audit` and `cargo deny`), and supported-target builds. Keep domain logic deterministic and separate from I/O. Never add Discord bot tokens, Discord moderation API credentials, or direct Discord ban/kick/timeout/configuration execution to SADA Core.
+Use the workspace's declared supported toolchain and crate layout. Required checks are formatting, Clippy with warnings denied, unit/HTTP tests, PostgreSQL integration tests, dependency audit, documentation build, and supported-target builds. Keep domain logic deterministic and separate from I/O. Do not use compile-time `sqlx` macros that require a live `DATABASE_URL` for builds. Never add Discord bot tokens, Discord moderation API credentials, or direct Discord ban/kick/timeout/configuration execution to SADA Core.
 
 ## Future Python Zyrix adapter contributions
 

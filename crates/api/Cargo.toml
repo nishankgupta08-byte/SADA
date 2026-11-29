@@ -1,0 +1,38 @@
+[package]
+name = "sada-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+bytes.workspace = true
+time.workspace = true
+http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tower.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+sada-application = { path = "../application" }
+sada-audit = { path = "../audit" }
+sada-detection = { path = "../detection" }
+sada-domain = { path = "../domain" }
+sada-evidence = { path = "../evidence" }
+sada-events = { path = "../events" }
+sada-incidents = { path = "../incidents" }
+sada-integrations = { path = "../integrations" }
+sada-intelligence = { path = "../intelligence" }
+sada-observability = { path = "../observability" }
+sada-policy = { path = "../policy" }
+sada-risk = { path = "../risk" }
+sada-security = { path = "../security" }
+
+[dev-dependencies]
+http-body-util.workspace = true
+sada-testing = { path = "../testing" }
+tokio.workspace = true
