@@ -15,3 +15,5 @@ The current dashboard is a static UI preview with illustrative data. It does not
 Deployment note: Cloudflare Pages path-based build filters are disabled for this branch so changes to the web app reliably trigger a build.
 
 Build trigger check: wildcard path filter enabled.
+
+Pages watch-path rule set to `*` to include repository changes.
