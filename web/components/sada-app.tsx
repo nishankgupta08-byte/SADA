@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, BookOpen,
@@ -39,7 +39,7 @@ const scoreTone = (n: number) => n >= 90 ? "text-emerald-600 dark:text-emerald-3
 function BrandMark() {
   return <div className="relative grid size-9 place-items-center rounded-xl bg-slate-950 text-cyan-300 shadow-lg shadow-cyan-950/15 dark:bg-cyan-300 dark:text-slate-950"><Shield size={19} strokeWidth={2.3}/><span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-950"/></div>;
 }
-function SectionTitle({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+function SectionTitle({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
   return <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="mb-2 text-[10px] font-bold tracking-[.2em] text-cyan-700 dark:text-cyan-300">{eyebrow}</p><h1 className="font-[Manrope] text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-[28px]">{title}</h1><p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{description}</p></div>{action}</div>;
 }
 function StatCard({ label, value, change, note, icon: Icon, tone = "cyan" }: { label: string; value: string; change: string; note: string; icon: LucideIcon; tone?: "cyan" | "green" | "amber" | "rose" }) {
